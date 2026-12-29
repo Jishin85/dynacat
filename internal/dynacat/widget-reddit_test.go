@@ -1,6 +1,10 @@
 package dynacat
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -115,6 +119,9 @@ func TestExtractPostsFromSubredditHTML(t *testing.T) {
 	if crosspost.DiscussionUrl != "https://www.reddit.com/r/golang/comments/1abc2dg/a-crosspost/" {
 		t.Fatalf("Expected the crosspost own permalink as discussion URL, got %q", crosspost.DiscussionUrl)
 	}
+	if crosspost.ThumbnailUrl != "https://thr.example/cross.jpg" {
+		t.Fatalf("Expected the crosspost to keep its thumbnail, got %q", crosspost.ThumbnailUrl)
+	}
 }
 
 func TestExtractPostsFromSubredditHTMLWithCommentsURLTemplate(t *testing.T) {
@@ -171,5 +178,91 @@ func TestParseRedditPermalink(t *testing.T) {
 		if subreddit != tc.subreddit || postID != tc.postID {
 			t.Fatalf("Expected %q and %q for %q, got %q and %q", tc.subreddit, tc.postID, tc.permalink, subreddit, postID)
 		}
+	}
+}
+
+func TestCheckRedditRedirect(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		initialURL  string
+		targetURL   string
+		via         int
+		expectError bool
+	}{
+		{
+			name:        "reddit https request redirected to plaintext",
+			initialURL:  "https://www.reddit.com/r/golang/hot",
+			targetURL:   "http://www.reddit.com/r/golang/hot",
+			expectError: true,
+		},
+		{
+			name:       "reddit https request redirected to https",
+			initialURL: "https://www.reddit.com/r/golang/hot",
+			targetURL:  "https://www.reddit.com/r/golang/top",
+		},
+		{
+			name:       "request-url-template host keeps the default policy",
+			initialURL: "https://redlib.example/r/golang",
+			targetURL:  "http://redlib.example/r/golang",
+		},
+		{
+			name:        "too many redirects",
+			initialURL:  "https://www.reddit.com/r/golang/hot",
+			targetURL:   "https://www.reddit.com/r/golang/hot",
+			via:         10,
+			expectError: true,
+		},
+	} {
+		via := []*http.Request{httptest.NewRequest("GET", tc.initialURL, nil)}
+		for range tc.via - 1 {
+			via = append(via, via[0])
+		}
+
+		err := checkRedditRedirect(httptest.NewRequest("GET", tc.targetURL, nil), via)
+		if tc.expectError && err == nil {
+			t.Fatalf("%s: expected an error", tc.name)
+		}
+
+		if !tc.expectError && err != nil {
+			t.Fatalf("%s: expected no error, got %v", tc.name, err)
+		}
+	}
+}
+
+// A request-url-template host must work on its own: Reddit's challenge endpoints are unreachable
+// for many users, so a widget pointing at a mirror must not depend on them.
+func TestFetchSubredditPostsFromHTMLWithRequestURLTemplate(t *testing.T) {
+	requested := make(chan string, 1)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// {REQUEST-URL} is substituted raw, so the request target is what the host receives.
+		requested <- r.URL.RequestURI()
+		io.WriteString(w, redditShredditFixture)
+	}))
+	defer server.Close()
+
+	widget := &redditWidget{
+		Subreddit:          "golang",
+		SortBy:             "hot",
+		ShowFlairs:         true,
+		RequestURLTemplate: server.URL + "/more-posts?url={REQUEST-URL}",
+	}
+
+	posts, err := widget.fetchSubredditPostsFromHTML()
+	if err != nil {
+		t.Fatalf("Expected the template host to work without the guest token, got %v", err)
+	}
+
+	if len(posts) != 2 {
+		t.Fatalf("Expected 2 posts from the template host, got %d", len(posts))
+	}
+
+	forwarded := <-requested
+	if !strings.Contains(forwarded, "/svc/shreddit/community-more-posts/hot/") {
+		t.Fatalf("Expected the shreddit request URL to be forwarded, got %q", forwarded)
+	}
+
+	if !strings.Contains(forwarded, "name=golang") {
+		t.Fatalf("Expected the subreddit to be in the forwarded request URL, got %q", forwarded)
 	}
 }

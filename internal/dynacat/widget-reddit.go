@@ -364,11 +364,6 @@ func (widget *redditWidget) fetchSubredditPostsFromHTML() (forumPostList, error)
 		}
 	}
 
-	token, err := getRedditGuestToken()
-	if err != nil {
-		return nil, fmt.Errorf("getting guest token: %w", err)
-	}
-
 	query := url.Values{}
 	query.Set("name", widget.Subreddit)
 	query.Set("feedViewType", "compactView")
@@ -390,8 +385,14 @@ func (widget *redditWidget) fetchSubredditPostsFromHTML() (forumPostList, error)
 
 	setBrowserUserAgentHeader(request)
 
-	// The guest token is only sent to Reddit over HTTPS, never to a request-url-template host.
+	// The guest token is only sent to Reddit over HTTPS, never to a request-url-template host, so it is
+	// fetched here: a request going anywhere else must not depend on Reddit's challenge endpoints.
 	if request.URL.Scheme == "https" && isRedditHost(request.URL.Hostname()) {
+		token, err := getRedditGuestToken()
+		if err != nil {
+			return nil, fmt.Errorf("getting guest token: %w", err)
+		}
+
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
 
@@ -482,15 +483,14 @@ func (widget *redditWidget) extractPostsFromSubredditHTML(content []byte) (forum
 			}
 
 			targetURLDomain = "r/" + subreddit
-		} else {
-			if postType != "text" {
-				targetURL = nodeAttribute(node, "content-href")
-				targetURLDomain = extractDomainFromUrl(targetURL)
-			}
+		} else if postType != "text" {
+			targetURL = nodeAttribute(node, "content-href")
+			targetURLDomain = extractDomainFromUrl(targetURL)
+		}
 
-			if thumbnailNode := cascadia.Query(node, redditThumbnailSelector); thumbnailNode != nil {
-				thumbnailURL = html.UnescapeString(nodeAttribute(thumbnailNode, "src"))
-			}
+		// Crossposts carry a thumbnail too, like the JSON path did, so this is not part of the branch above.
+		if thumbnailNode := cascadia.Query(node, redditThumbnailSelector); thumbnailNode != nil {
+			thumbnailURL = html.UnescapeString(nodeAttribute(thumbnailNode, "src"))
 		}
 
 		var tags []string
@@ -753,14 +753,36 @@ func isRedditHost(host string) bool {
 	return host == "reddit.com" || strings.HasSuffix(host, ".reddit.com")
 }
 
+// net/http keeps the Authorization header across a same-host redirect, so a hop from the HTTPS
+// Reddit request down to http would send the guest token in plaintext. Requests going to a
+// request-url-template host carry no token, so their redirects are left to the default policy.
+func checkRedditRedirect(request *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+
+	if request.URL.Scheme != "https" && isRedditHost(via[0].URL.Hostname()) {
+		return fmt.Errorf("refusing a redirect to plaintext %s", request.URL)
+	}
+
+	return nil
+}
+
 var redditHTTPClient = &http.Client{
-	Timeout: defaultClientTimeout,
+	Timeout:       defaultClientTimeout,
+	CheckRedirect: checkRedditRedirect,
 	Transport: &http.Transport{
 		DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, _, err := net.SplitHostPort(addr)
 			if err != nil {
 				return nil, err
 			}
+
+			// net/http dials with a context detached from the request, so the client timeout
+			// cannot cancel a handshake. Without this deadline, a peer that accepts the TCP
+			// connection and never completes TLS keeps the connection and its goroutine open.
+			ctx, cancel := context.WithTimeout(ctx, defaultClientTimeout)
+			defer cancel()
 
 			tcpConn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 			if err != nil {
