@@ -8,6 +8,7 @@
 - Updated Go packages
 - Added a duplicate button to widgets in the UI editor
 - Widgets can now be moved to another page in the UI editor
+- Reddit widget now reads posts from Reddit's `shreddit` pages when `app-auth` is not configured, since Reddit blocks signed-out access to the JSON API, and its `RSS` fallback URL is fixed to `/r/<subreddit>/<sort>.rss`
 
 # Changes for 3.0.3
 - Added a `prowlarr` widget showing the health of your indexers, with `show: errors` to list only failing ones
