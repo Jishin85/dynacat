@@ -63,6 +63,10 @@ server:
 
 This tells Dynacat to read the real client IP from the `X-Forwarded-For` header.
 
+### Sessions
+
+Login sessions last 14 days. Logging out revokes the session in memory only, so a copy of a logged-out session cookie becomes valid again after Dynacat restarts, until it expires. To end every session at once, change `secret-key` or the user's password.
+
 ---
 
 ## OIDC Authentication
@@ -104,6 +108,8 @@ auth:
 ```
 
 The `redirect-url` must match the callback URL configured in your identity provider. The path must end with `/api/oidc/callback`.
+
+While password login is enabled, an OIDC login whose username matches a user under `auth.users` is refused, so an identity provider account can't take over that user's `allowed-users` pages and editor rights. Rename one of them, or set `disable-password: true` if both are meant to be the same person.
 
 ### Disabling password auth (OIDC-only mode)
 

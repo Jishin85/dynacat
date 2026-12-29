@@ -16,8 +16,8 @@ The pencil only shows up when you are allowed to edit:
 
 | Setting | Effect |
 | ------- | ------ |
-| [`ENABLE_EDITOR`](docker-options.md#enable_editor) | `false` hides the button everywhere and unregisters the editor API |
-| [`EDITOR_REQUIRE_LOGIN`](docker-options.md#editor_require_login) | `false` lets anonymous visitors edit when authentication is configured |
+| [`ENABLE_EDITOR`](env-options.md#enable_editor) | `false` hides the button everywhere and unregisters the editor API |
+| [`EDITOR_REQUIRE_LOGIN`](env-options.md#editor_require_login) | `false` lets anonymous visitors edit when authentication is configured |
 | [`allow-editing`](configuration.md#allow-editing) | `false` disables the editor for everyone |
 | [`editing-users`, `editing-groups`](configuration.md#editing-users-editing-groups) | Limit editing to certain users or groups |
 
@@ -30,6 +30,14 @@ The palette sits at the bottom of the screen and holds every widget type.
 ![](images/ui-editor-palette.png)
 
 Drag an item from the palette onto a column, or onto an existing widget, and drop it where the marker line appears. 
+
+## Moving and duplicating widgets
+
+Drag a widget to move it within the page, into another column or into a `group` or `split-column`.
+
+To move it to another page, drag it onto that page's link in the header. It is added at the bottom of the page's first full column, open that page to put it where you want.
+
+The copy icon in a widget's top right corner duplicates it, the copy is placed right below the original with the same options.
 
 ## Adding a column
 
@@ -53,7 +61,7 @@ The page tools sit in the header, right after the navigation links.
 
 ![](images/ui-editor-new-page.png)
 
-Saving creates the page and takes you straight to it. By default it is written to its own file in the config directory and linked into the main config with an `$include` line, which is controlled by [`EDITOR_SEPARATE_PAGE_FILES`](docker-options.md#editor_separate_page_files).
+Saving creates the page and takes you straight to it. By default it is written to its own file in the config directory and linked into the main config with an `$include` line, which is controlled by [`EDITOR_SEPARATE_PAGE_FILES`](env-options.md#editor_separate_page_files).
 
 ## Page options
 
